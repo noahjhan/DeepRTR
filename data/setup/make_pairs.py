@@ -1,10 +1,10 @@
 import csv
 import os
 
-from deeprtr.paths import DATA_DIR, DATASET_DIR
+from deeprtr.paths import DATA_DIR
 
-EEVEE_DIR = DATASET_DIR / "eevee"
-CYCLES_DIR = DATASET_DIR / "cycles"
+EEVEE_DIR = DATA_DIR / "eevee"
+CYCLES_DIR = DATA_DIR / "cycles"
 PAIRS_CSV = DATA_DIR / "index" / "pairs.csv"
 UNMATCHED_CSV = DATA_DIR / "index" / "unmatched.csv"
 

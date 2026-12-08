@@ -1,6 +1,5 @@
 import csv
 import random
-
 from deeprtr.paths import DATA_DIR
 
 PAIRS_CSV = DATA_DIR / "index" / "pairs.csv"

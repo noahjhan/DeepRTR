@@ -2,6 +2,7 @@ __pycache__/
 data/cycles/
 data/eevee/
 data/index/
+outputs/
 legacy/
 .venv/
 .DS_Store

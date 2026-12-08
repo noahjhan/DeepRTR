@@ -1,8 +1,11 @@
 import csv
 import random
 
-PAIRS_CSV = "../index/pairs.csv"
+from deeprtr.paths import DATA_DIR
+
+PAIRS_CSV = DATA_DIR / "index" / "pairs.csv"
 SEED = 444
+
 
 def write_csv(path, header, rows):
     with open(path, "w", newline="") as f:
@@ -26,11 +29,13 @@ def main():
 
     train = rows[:n_train]
     val = rows[n_train:n_train + n_val]
-    test = rows[n_train + n_val:]  # remainder, so nothing is lost to rounding
+    test = rows[n_train + n_val:]
 
-    write_csv("../index/train.csv", header, train)
-    write_csv("../index/validation.csv", header, val)
-    write_csv("../index/test.csv", header, test)
+    index_dir = DATA_DIR / "index"
+
+    write_csv(index_dir / "train.csv", header, train)
+    write_csv(index_dir / "validation.csv", header, val)
+    write_csv(index_dir / "test.csv", header, test)
 
     print(f"Total: {n}  Train: {len(train)}  Val: {len(val)}  Test: {len(test)}")
 

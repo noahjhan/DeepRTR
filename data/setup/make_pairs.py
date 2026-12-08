@@ -1,10 +1,13 @@
 import csv
 import os
 
-EEVEE_DIR = "../eevee"
-CYCLES_DIR = "../cycles"
-PAIRS_CSV = "../index/pairs.csv"
-UNMATCHED_CSV = "../index/unmatched.csv"
+from deeprtr.paths import DATA_DIR, DATASET_DIR
+
+EEVEE_DIR = DATASET_DIR / "eevee"
+CYCLES_DIR = DATASET_DIR / "cycles"
+PAIRS_CSV = DATA_DIR / "index" / "pairs.csv"
+UNMATCHED_CSV = DATA_DIR / "index" / "unmatched.csv"
+
 
 def list_files(root):
     """Return a set of paths relative to root (e.g. cone/brushed_steel/.../1.png)."""
@@ -17,6 +20,8 @@ def list_files(root):
 
 
 def main():
+    PAIRS_CSV.parent.mkdir(parents=True, exist_ok=True)
+
     eevee_files = list_files(EEVEE_DIR)
     cycles_files = list_files(CYCLES_DIR)
 
@@ -29,17 +34,17 @@ def main():
         writer.writerow(["eevee", "cycles"])
         for rel in matched:
             writer.writerow([
-                os.path.join("data", EEVEE_DIR, rel),
-                os.path.join("data", CYCLES_DIR, rel),
+                str(EEVEE_DIR.relative_to(DATA_DIR.parent) / rel),
+                str(CYCLES_DIR.relative_to(DATA_DIR.parent) / rel),
             ])
 
     with open(UNMATCHED_CSV, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["source", "path"])
         for rel in eevee_only:
-            writer.writerow(["eevee", os.path.join("data", EEVEE_DIR, rel)])
+            writer.writerow(["eevee", str(EEVEE_DIR.relative_to(DATA_DIR.parent) / rel)])
         for rel in cycles_only:
-            writer.writerow(["cycles", os.path.join("data", CYCLES_DIR, rel)])
+            writer.writerow(["cycles", str(CYCLES_DIR.relative_to(DATA_DIR.parent) / rel)])
 
     print(f"Pairs: {len(matched)}")
     print(f"Unmatched eevee: {len(eevee_only)}")

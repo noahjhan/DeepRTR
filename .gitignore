@@ -1,0 +1,7 @@
+__pycache__/
+data/cycles/
+data/eevee/
+data/index/
+legacy/
+.venv/
+.DS_Store

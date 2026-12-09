@@ -1,8 +1,9 @@
 import argparse
+import time
 from dataclasses import fields, replace
 import torch
 from torch.utils.data import DataLoader
-from deeprtr.config import Config, smoke_config
+from deeprtr.config import Config, smoke_config, PRESETS
 from deeprtr.dataset import RenderDataset
 from deeprtr.losses import DiscriminatorLoss, GanLoss
 from deeprtr.networks import PatchDiscriminator, UNetGenerator
@@ -47,19 +48,23 @@ def evaluate(G, loader, device, max_batches=0):
     G.train()
     return l1_sum / n, psnr_sum / n
 
-def save_checkpoint(path, epoch, G, D, opt_g, opt_d):
-    torch.save({"epoch": epoch, "G": G.state_dict(), "D": D.state_dict(),
+def save_checkpoint(path, epoch, step, best_l1, elapsed, G, D, opt_g, opt_d):
+    torch.save({"epoch": epoch, "step": step, "best_l1": best_l1, "elapsed": elapsed,
+                "G": G.state_dict(), "D": D.state_dict(),
                 "opt_g": opt_g.state_dict(), "opt_d": opt_d.state_dict()}, path)
 
 def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--smoke", action="store_true", help="tiny run to check for errors")
+    p.add_argument("--preset", choices=list(PRESETS), default=None)
     for f in fields(Config):
         p.add_argument(f"--{f.name}", type=f.type)
     return p.parse_args()
 
-def check(cfg, step):
-    return bool(cfg.max_steps) and step >= cfg.max_steps
+def check(cfg, step, deadline=None):
+    if cfg.max_steps and step >= cfg.max_steps:
+        return True
+    return deadline is not None and time.time() >= deadline
 
 
 def train_step(G, D, opt_g, opt_d, d_loss_fn, g_loss_fn, eevee, cycles):
@@ -88,7 +93,7 @@ def logger(epoch, step, d_stats, g_stats):
     ]
     print(" | ".join(fields))
 
-def train_epoch(epoch, step, cfg, loader, device, G, D, opt_g, opt_d, d_loss_fn, g_loss_fn):
+def train_epoch(epoch, step, cfg, loader, device, G, D, opt_g, opt_d, d_loss_fn, g_loss_fn, deadline):
     for eevee, cycles in loader:
         eevee, cycles = eevee.to(device), cycles.to(device)
         d_stats, g_stats = train_step(G, D, opt_g, opt_d, d_loss_fn, g_loss_fn, eevee, cycles)
@@ -98,28 +103,33 @@ def train_epoch(epoch, step, cfg, loader, device, G, D, opt_g, opt_d, d_loss_fn,
             logger(epoch, step, d_stats, g_stats)
 
         # if over max_steps
-        if check(cfg, step):
+        if check(cfg, step, deadline):
             break
     return step
 
 
-def validate_and_save(epoch, best_l1, cfg, val_loader, device, ckpt_dir, G, D, opt_g, opt_d):
+def validate_and_save(epoch, step, elapsed, best_l1, cfg, val_loader, device, ckpt_dir, G, D, opt_g, opt_d):
     val_l1, val_psnr = evaluate(G, val_loader, device, cfg.max_val_batches)
     print(f"== epoch {epoch} | val L1 {val_l1:.4f} | val PSNR {val_psnr:.2f} dB")
 
     # save last for resume
-    save_checkpoint(ckpt_dir / "last.pt", epoch, G, D, opt_g, opt_d)
     if val_l1 < best_l1:
         best_l1 = val_l1
-        save_checkpoint(ckpt_dir / "best.pt", epoch, G, D, opt_g, opt_d)
+        save_checkpoint(ckpt_dir / "best.pt", epoch, step, best_l1, elapsed, G, D, opt_g, opt_d)
+    save_checkpoint(ckpt_dir / "last.pt", epoch, step, best_l1, elapsed, G, D, opt_g, opt_d)
     return best_l1
 
 def main():
     args = parse_args()
-        
+
     # for mps test on MacBook
-    cfg = smoke_config(Config()) if args.smoke else Config()
-    overrides = {k: v for k, v in vars(args).items() if k != "smoke" and v is not None}
+    cfg = Config()
+    if args.smoke:
+        cfg = smoke_config(cfg)
+    elif args.preset:
+        cfg = PRESETS[args.preset](cfg)
+    overrides = {k: v for k, v in vars(args).items()
+                 if k not in ("smoke", "preset") and v is not None}
     if "out_dir" in overrides:
         overrides["out_dir"] = ROOT_DIR / overrides["out_dir"]
     cfg = replace(cfg, **overrides)
@@ -142,13 +152,26 @@ def main():
     d_loss_fn = DiscriminatorLoss()
     g_loss_fn = GanLoss(lambda_l1=cfg.lambda_l1)
 
-    best_l1, step = float("inf"), 0
-    for epoch in range(1, cfg.epochs + 1):
+    best_l1, step, start_epoch, prev_elapsed = float("inf"), 0, 1, 0.0
+    if cfg.resume:
+        ckpt = torch.load(cfg.resume, map_location=device)
+        G.load_state_dict(ckpt["G"])
+        D.load_state_dict(ckpt["D"])
+        opt_g.load_state_dict(ckpt["opt_g"])
+        opt_d.load_state_dict(ckpt["opt_d"])
+        best_l1, step = ckpt["best_l1"], ckpt["step"]
+        start_epoch, prev_elapsed = ckpt["epoch"] + 1, ckpt["elapsed"]
+        print(f"resumed from {cfg.resume} (epoch {ckpt['epoch']}, step {step}, {prev_elapsed / 60:.1f} min used)")
+
+    t_start = time.time()
+    elapsed = lambda: prev_elapsed + time.time() - t_start
+    deadline = t_start + cfg.max_minutes * 60 - prev_elapsed if cfg.max_minutes else None
+    for epoch in range(start_epoch, cfg.epochs + 1):
         step = train_epoch(epoch, step, cfg, train_loader, device,
-                           G, D, opt_g, opt_d, d_loss_fn, g_loss_fn)
-        best_l1 = validate_and_save(epoch, best_l1, cfg, val_loader, device,
+                           G, D, opt_g, opt_d, d_loss_fn, g_loss_fn, deadline)
+        best_l1 = validate_and_save(epoch, step, elapsed(), best_l1, cfg, val_loader, device,
                                     ckpt_dir, G, D, opt_g, opt_d)
-        if check(cfg, step):
+        if check(cfg, step, deadline):
             break
 
 

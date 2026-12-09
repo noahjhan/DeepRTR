@@ -1,0 +1,40 @@
+#!/bin/bash
+#SBATCH --job-name=deeprtr-2hr
+#SBATCH --account=bfdu-dtai-gh
+#SBATCH --partition=ghx4
+#SBATCH --time=03:00:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=32
+#SBATCH --gpus=1
+#SBATCH --mem=48g
+#SBATCH --mail-user=njhan2@illinois.edu
+#SBATCH --mail-type=NONE
+#SBATCH --output=%x-%j.out
+#SBATCH --error=%x-%j.err
+
+CODE_DIR=/work/nvme/bfdu/njhan2/DeepRTR
+VENV=${VENV:-/work/nvme/bfdu/cs444/fa26/mp4/venv/bin/activate}
+
+cd "${CODE_DIR}"
+source "${VENV}"
+export PYTHONUNBUFFERED=1
+export OMP_NUM_THREADS=1
+
+echo "SLURM_NODELIST: $SLURM_NODELIST"
+nvidia-smi || true
+
+echo "=== Training for 120 min ==="
+timeout --kill-after=60 9900 python -m deeprtr.train --preset main
+rc=$?
+if [ "${rc}" -ne 0 ]; then
+    echo "train exited with code ${rc}"
+    exit "${rc}"
+fi
+
+echo "=== Test evaluation (best.pt) ==="
+python -m deeprtr.test \
+    --ckpt outputs/run_2hr/checkpoints/best.pt \
+    --batch_size 16 --num_workers 8
+
+echo "Done. Outputs in ${CODE_DIR}/outputs/run_2hr"
+ls -R outputs/run_2hr | head -30

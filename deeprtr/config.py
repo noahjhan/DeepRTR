@@ -20,13 +20,31 @@ class Config:
     lambda_l1: float = 100.0
     seed: int = 42
 
-    # logging 
+    # logging / budgets
     log_every: int = 50
     max_steps: int = 0
+    max_minutes: float = 0.0      # wall-clock training budget; 0 = off
     max_val_batches: int = 0
     out_dir: Path = OUTPUT_DIR / "run"
 
 
 def smoke_config(cfg: Config) -> Config:
     return replace(cfg, batch_size=1, num_workers=0, epochs=1, log_every=5,
-                   max_steps=20, max_val_batches=4, out_dir=OUTPUT_DIR / "smoke")
+                   max_steps=10, max_val_batches=4, out_dir=OUTPUT_DIR / "smoke")
+
+
+def trial_config(cfg: Config) -> Config:
+    """~3 min of training on a GPU node to check throughput, memory, checkpoints."""
+    return replace(cfg, batch_size=32, num_workers=24, epochs=1000,
+                   max_minutes=3.0, log_every=20, max_val_batches=10,
+                   seed=1, out_dir=OUTPUT_DIR / "trial")
+
+
+def main_config(cfg: Config) -> Config:
+    """70 minute production run."""
+    return replace(cfg, batch_size=32, num_workers=24, epochs=1000,
+                   max_minutes=70.0, log_every=100, max_val_batches=0,
+                   seed=1, out_dir=OUTPUT_DIR / "run_70min")
+
+
+PRESETS = {"trial": trial_config, "main": main_config}
